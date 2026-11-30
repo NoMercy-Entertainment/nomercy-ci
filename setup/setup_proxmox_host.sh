@@ -165,10 +165,15 @@ log "Installing nomercy-ci.service..."
 cp "${CI_ROOT}/webhook/nomercy-ci.service" /etc/systemd/system/nomercy-ci.service
 
 ENV_FILE="${CI_ROOT}/webhook/webhook_server.env"
-# Enable the service only once a real secret is set: not empty, not CHANGE_ME.
-if ! grep -qE '^GITHUB_SECRET=.+' "$ENV_FILE" || grep -q "CHANGE_ME" "$ENV_FILE"; then
+# Enable the service only once a real secret is set: not empty, not CHANGE_ME,
+# and at least 16 characters. The last GITHUB_SECRET line counts, as it does for
+# systemd's EnvironmentFile.
+WEBHOOK_SECRET=$(sed -n 's/^GITHUB_SECRET=//p' "$ENV_FILE" 2>/dev/null | tail -n 1 | tr -d '\r"') \
+    || WEBHOOK_SECRET=""
+if [[ -z "$WEBHOOK_SECRET" ]] || grep -q "CHANGE_ME" "$ENV_FILE" || (( ${#WEBHOOK_SECRET} < 16 )); then
     log ""
     log "WARNING: Edit ${ENV_FILE} and set GITHUB_SECRET before enabling the webhook service."
+    log "It must be at least 16 characters. Generate one with: openssl rand -hex 32"
     log "Then run:"
     log "  systemctl daemon-reload"
     log "  systemctl enable --now nomercy-ci"

@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
-# Test for AUD-9009: re-running the deploy step keeps host-only files.
-# Usage: test_host_sync.sh <repo-dir>   (needs rsync)
+# Tests for setup_proxmox_host.sh: re-running the deploy step keeps host-only
+# files (AUD-9009), the webhook service is enabled only with a usable secret,
+# and the webhook env file stays out of git.
+# Usage: test_host_sync.sh <repo-dir>   (needs rsync and git; <repo-dir> must be
+# a git checkout)
 # ok() always returns 0, so "check && ok || bad" is a safe if/else (SC2015).
 # Stub bodies are single-quoted on purpose: they expand inside the stub (SC2016).
 # shellcheck disable=SC2015,SC2016
@@ -37,6 +40,47 @@ grep -q host-edited "$W/host/webhook/webhook_server.env" 2>/dev/null \
     && ok "edited webhook secret survives a re-run" || bad "edited webhook secret overwritten or deleted"
 [[ ! -f "$W/host/stale-file.sh" ]] && ok "--delete still removes files gone from the repo" \
     || bad "--delete no longer removes stale files"
+
+# Step 6 enables the webhook service only once a usable secret is set. Run the
+# real block with cp and systemctl stubbed, and see whether it enables it.
+step6=$(awk '/^# 6\. Install and enable webhook service/{f=1} /^# Done/{f=0} f' "$REPO/setup/setup_proxmox_host.sh")
+enables() {  # enables <GITHUB_SECRET line>: exit 0 if step 6 enables the service
+    printf '%s\nWEBHOOK_PORT=9000\n' "$1" > "$W/host/webhook/webhook_server.env"
+    : > "$W/systemctl.calls"
+    CI_ROOT="$W/host" CALLS="$W/systemctl.calls" bash -c "set -Eeuo pipefail
+        log(){ :; }; cp(){ :; }; systemctl(){ echo \"\$*\" >> \"\$CALLS\"; }
+        $step6"
+    grep -q '^enable --now nomercy-ci' "$W/systemctl.calls"
+}
+long=$(printf 'k%.0s' $(seq 1 32))
+enables "GITHUB_SECRET=" && bad "an empty secret enables the service" || ok "an empty secret keeps the service off"
+enables "GITHUB_SECRET=CHANGE_ME" && bad "CHANGE_ME enables the service" || ok "CHANGE_ME keeps the service off"
+enables "GITHUB_SECRET=short-secret" && bad "a 12-character secret enables the service" \
+    || ok "a secret shorter than 16 characters keeps the service off"
+enables "GITHUB_SECRET=fifteen-chars-x" && bad "a 15-character secret enables the service" \
+    || ok "a 15-character secret keeps the service off"
+enables "GITHUB_SECRET=sixteen-chars-xy" && ok "a 16-character secret enables the service" \
+    || bad "a 16-character secret keeps the service off"
+enables "GITHUB_SECRET=${long}" && ok "a 32-character secret enables the service" \
+    || bad "a 32-character secret keeps the service off"
+rm -f "$W/host/webhook/webhook_server.env"; : > "$W/systemctl.calls"
+if CI_ROOT="$W/host" CALLS="$W/systemctl.calls" bash -c "set -Eeuo pipefail
+        log(){ :; }; cp(){ :; }; systemctl(){ echo \"\$*\" >> \"\$CALLS\"; }
+        $step6" && ! grep -q '^enable' "$W/systemctl.calls"; then
+    ok "a missing env file keeps the service off without aborting the setup"
+else
+    bad "a missing env file aborts the setup or enables the service"
+fi
+
+# The real env file lives on the host only: git must neither track nor accept it.
+if command -v git >/dev/null 2>&1 && git -C "$REPO" -c safe.directory='*' rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$REPO" -c safe.directory='*' ls-files --error-unmatch webhook/webhook_server.env >/dev/null 2>&1 \
+        && bad "webhook/webhook_server.env is tracked by git" || ok "webhook/webhook_server.env is not tracked"
+    git -C "$REPO" -c safe.directory='*' check-ignore -q webhook/webhook_server.env \
+        && ok "webhook/webhook_server.env is ignored" || bad "webhook/webhook_server.env is not ignored"
+else
+    bad "the git checks need git and a git checkout as <repo-dir>"
+fi
 rm -rf "$W"
 echo "failures: $FAILS"
 exit $(( FAILS > 0 ))

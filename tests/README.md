@@ -11,9 +11,9 @@ Every test takes the repo directory as its only argument. It prints one `PASS:` 
 From the repo root:
 
 ```sh
-# most tests: bash 5 with jq and rsync
+# most tests: bash 5 with jq, rsync and git
 docker run --rm -v "$PWD:/repo" bash:5 sh -c \
-  'apk add -q jq rsync && bash /repo/tests/test_runner_lifecycle.sh /repo'
+  'apk add -q jq rsync git && bash /repo/tests/test_runner_lifecycle.sh /repo'
 
 # tests that need GNU grep (run_matrix.sh uses grep -P)
 docker run --rm -v "$PWD:/repo" ubuntu:24.04 bash /repo/tests/test_matrix.sh /repo
@@ -27,7 +27,7 @@ On Git Bash for Windows, prefix the command with `MSYS_NO_PATHCONV=1`, and use `
 | --- | --- |
 | `test_runner_templates.sh` | bash |
 | `test_runner_pool.sh` | bash, `timeout`, `pkill`. Run the container with `--init`, so the killed pool leaves no zombies. |
-| `test_host_sync.sh` | rsync |
+| `test_host_sync.sh` | rsync and git; `<repo-dir>` must be a git clone (a `git worktree` checkout points outside the container) |
 | `test_freebsd_import.sh` | root and `mknod`: run the container with `--privileged` |
 | `test_matrix.sh`, `test_matrix_*.sh` | GNU grep: use `ubuntu:24.04` |
 | `test_runner_lifecycle.sh`, `test_create_runner_*.sh` | jq |
