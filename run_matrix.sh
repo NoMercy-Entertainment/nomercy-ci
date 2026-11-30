@@ -88,11 +88,13 @@ trap cleanup EXIT
 # Linux LXC test function
 ########################################
 
+# test_lxc <distro> <ctid>
+# The CTID is handed out by the caller: the jobs run in parallel, and each one
+# asking get_free_id itself would get the same ID before any clone exists.
 test_lxc() {
     local name=$1
+    local ctid=$2
     local template=${LXC_TEMPLATES[$name]}
-    local ctid
-    ctid=$(get_free_id "$LXC_ID_MIN" "$LXC_ID_MAX")
 
     log "[${name}] Starting LXC test (CTID ${ctid})"
 
@@ -243,9 +245,17 @@ log " Artifacts: ${RUN_DIR}"
 log "=========================================="
 
 # Run all Linux LXC tests IN PARALLEL
+# Hand out one CTID per distro first, so the parallel jobs never share one.
+declare -A LXC_CTIDS=()
+declare -a TAKEN_IDS=()
+for distro in "${!LXC_TEMPLATES[@]}"; do
+    LXC_CTIDS[$distro]=$(get_free_id "$LXC_ID_MIN" "$LXC_ID_MAX" "${TAKEN_IDS[@]}")
+    TAKEN_IDS+=("${LXC_CTIDS[$distro]}")
+done
+
 declare -a LXC_PIDS=()
 for distro in "${!LXC_TEMPLATES[@]}"; do
-    test_lxc "$distro" &
+    test_lxc "$distro" "${LXC_CTIDS[$distro]}" &
     LXC_PIDS+=($!)
 done
 

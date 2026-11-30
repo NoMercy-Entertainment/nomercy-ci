@@ -59,14 +59,17 @@ wait_for_ssh() {
     done
 }
 
-# get_free_id <min> <max>
-# Queries Proxmox cluster for used VMIDs and returns the first free one in range
+# get_free_id <min> <max> [taken_id...]
+# Queries Proxmox cluster for used VMIDs and returns the first free one in range.
+# IDs passed after <max> count as used: IDs already handed out whose guest does
+# not exist yet, so several callers can be given distinct IDs before any clone.
 get_free_id() {
     local min=$1
     local max=$2
+    shift 2
     local used
     used=$(pvesh get /cluster/resources --type vm --output-format json 2>/dev/null \
-        | jq -r '.[].vmid // empty' | sort -n)
+        | jq -r '.[].vmid // empty' | sort -n; printf '%s\n' "$@")
 
     local id
     for ((id=min; id<=max; id++)); do

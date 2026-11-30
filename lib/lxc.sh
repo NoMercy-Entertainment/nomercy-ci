@@ -14,6 +14,10 @@ lxc_check_template() {
 }
 
 # lxc_clone <template_ctid> <new_ctid> <hostname>
+# Callers test it with `if !`, which turns off set -e inside, so a failed clone
+# must return by itself. Before, it went on to start and test whatever container
+# already had that ID. A failed set or start still goes on: the guest exists by
+# then, and the caller records it for cleanup only after this returns 0.
 lxc_clone() {
     local template=$1
     local ctid=$2
@@ -21,7 +25,7 @@ lxc_clone() {
 
     lxc_check_template "$template"
     log "Cloning LXC template ${template} → ${ctid} (${name})"
-    pct clone "$template" "$ctid" --hostname "$name"
+    pct clone "$template" "$ctid" --hostname "$name" || return 1
     pct set "$ctid" --cores "$LXC_CORES" --memory "$LXC_MEM"
     pct start "$ctid"
     log "LXC ${ctid} started"
