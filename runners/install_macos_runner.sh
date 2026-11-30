@@ -86,7 +86,9 @@ brew install --cask android-commandlinetools
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 mkdir -p "$ANDROID_HOME"
 
-yes | sdkmanager --licenses > /dev/null 2>&1
+# yes is killed by SIGPIPE (141) once sdkmanager stops reading, and pipefail
+# would turn that into a failed build. Only sdkmanager's own status counts.
+{ yes || true; } | sdkmanager --licenses > /dev/null 2>&1
 sdkmanager \
     "platform-tools" \
     "platforms;android-34" "platforms;android-35" "platforms;android-36" \
