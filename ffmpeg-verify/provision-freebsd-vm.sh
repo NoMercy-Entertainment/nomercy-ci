@@ -65,14 +65,30 @@ sleep 3
 
 # Import by GUID under an alias: the pool inside the image is called zroot, and
 # a host that already has a zroot (or a wedged leftover) would collide.
-GUID=$(zpool import 2>/dev/null | awk '/id:/ {print $2; exit}')
-[[ -n "$GUID" ]] || {
-	echo "No importable pool found in ${IMAGE}." >&2
+#
+# Both the scan and the import look only at the partitions of /dev/nbd0. A
+# global scan lists every exportable pool the host can see, and the first one
+# would get this guest's rc.conf, resolv.conf and authorized_keys written into it.
+IMPORT_DEVS=()
+for part in /dev/nbd0p*; do
+	[[ -b "$part" ]] && IMPORT_DEVS+=(-d "$part")
+done
+((${#IMPORT_DEVS[@]} > 0)) || {
+	echo "No partitions on /dev/nbd0 for ${IMAGE}." >&2
 	exit 1
 }
 
+GUIDS=$(zpool import "${IMPORT_DEVS[@]}" 2>/dev/null |
+	awk '$1 == "pool:" {name = $2} $1 == "id:" && name == "zroot" {print $2}')
+COUNT=$(printf '%s\n' "$GUIDS" | grep -c . || true)
+[[ "$COUNT" -eq 1 ]] || {
+	echo "Expected one zroot pool on /dev/nbd0 (${IMAGE}), found ${COUNT}." >&2
+	exit 1
+}
+GUID=$GUIDS
+
 mkdir -p "$MNT"
-zpool import -N -f -R "$MNT" "$GUID" "$POOL_ALIAS"
+zpool import "${IMPORT_DEVS[@]}" -N -f -R "$MNT" "$GUID" "$POOL_ALIAS"
 zfs mount "${POOL_ALIAS}/ROOT/default"
 
 echo "Injecting sshd, network and the driver key…"
