@@ -12,6 +12,15 @@ log() { echo "[$(date '+%H:%M:%S')] $*"; }
 
 log "Installing CI tools on macOS $(sw_vers -productVersion)..."
 
+# Homebrew refuses root, so this runs as the admin user, yet /opt is root-owned.
+# The runner directory needs sudo, and over SSH nobody can type a password.
+# Check now, not after half an hour of installs.
+if ! sudo -n true 2>/dev/null; then
+    echo "This script needs passwordless sudo for $(id -un) (to create /opt/actions-runner)." >&2
+    echo "Run once on the VM: echo '$(id -un) ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/$(id -un)" >&2
+    exit 1
+fi
+
 ########################################
 # Xcode Command Line Tools
 ########################################
@@ -86,7 +95,9 @@ brew install --cask android-commandlinetools
 export ANDROID_HOME="$HOME/Library/Android/sdk"
 mkdir -p "$ANDROID_HOME"
 
-yes | sdkmanager --licenses > /dev/null 2>&1
+# yes is killed by SIGPIPE (141) once sdkmanager stops reading, and pipefail
+# would turn that into a failed build. Only sdkmanager's own status counts.
+{ yes || true; } | sdkmanager --licenses > /dev/null 2>&1
 sdkmanager \
     "platform-tools" \
     "platforms;android-34" "platforms;android-35" "platforms;android-36" \
@@ -149,7 +160,8 @@ ZEOF
 ########################################
 
 log "Installing GitHub Actions runner v${RUNNER_VERSION}..."
-mkdir -p /opt/actions-runner
+sudo -n mkdir -p /opt/actions-runner
+sudo -n chown "$(id -un):$(id -gn)" /opt/actions-runner
 cd /opt/actions-runner
 
 ARCH=$(uname -m)

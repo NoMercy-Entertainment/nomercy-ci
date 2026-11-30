@@ -38,9 +38,13 @@ apt-get install -y --no-install-recommends \
     net-tools dnsutils iproute2 \
     sqlite3 postgresql-client mysql-client \
     ninja-build ant ruby-full \
-    apache2 nginx && \
-    systemctl disable --now apache2 || true && \
-    systemctl disable --now nginx || true
+    apache2 nginx
+
+# The template ships the web servers for jobs to start, not running at boot.
+# Kept apart from the install above: chained with && and || true, a failed
+# apt-get install was swallowed and the build went on without its base tools.
+systemctl disable --now apache2 || true
+systemctl disable --now nginx || true
 
 locale-gen en_US.UTF-8
 
@@ -186,7 +190,9 @@ mv /tmp/cmdline-tools-extract/cmdline-tools "${ANDROID_HOME}/cmdline-tools/lates
 rm -rf /tmp/cmdline-tools.zip /tmp/cmdline-tools-extract
 
 export PATH="${PATH}:${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools"
-yes | sdkmanager --licenses > /dev/null 2>&1
+# yes is killed by SIGPIPE (141) once sdkmanager stops reading, and pipefail
+# would turn that into a failed build. Only sdkmanager's own status counts.
+{ yes || true; } | sdkmanager --licenses > /dev/null 2>&1
 sdkmanager \
     "platform-tools" \
     "platforms;android-34" "platforms;android-35" "platforms;android-36" \

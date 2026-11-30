@@ -289,6 +289,8 @@ ARGSEOF
     log " 7. System Settings > General > Sharing > enable Remote Login"
     log " 8. Open Terminal and run:"
     log "    mkdir -p ~/.ssh && echo '${PUB_KEY}' >> ~/.ssh/authorized_keys"
+    log " 9. Allow sudo without a password (the install runs unattended over SSH):"
+    log "    echo '${SSH_USER} ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/${SSH_USER} && sudo chmod 440 /etc/sudoers.d/${SSH_USER}"
     log ""
     log " Waiting for SSH to become available..."
     log "============================================================"

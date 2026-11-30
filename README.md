@@ -109,6 +109,7 @@ The script creates the VM, starts it, then waits for SSH. Complete the install f
 6. Create user `ci` during initial setup
 7. System Settings > General > Sharing > enable Remote Login (SSH)
 8. Open Terminal: `mkdir -p ~/.ssh && echo '<your-key>' >> ~/.ssh/authorized_keys`
+9. Allow sudo without a password, since the install runs unattended over SSH: `echo 'ci ALL=(ALL) NOPASSWD:ALL' | sudo tee /etc/sudoers.d/ci && sudo chmod 440 /etc/sudoers.d/ci`
 
 Once SSH is available, the script automatically:
 - Installs all CI tools via `install_macos_runner.sh`
