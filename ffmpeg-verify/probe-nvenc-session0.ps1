@@ -25,15 +25,25 @@ foreach ($stale in $output, $logFile, $exitFile) {
     if (Test-Path $stale) { Remove-Item $stale -Force }
 }
 
-$inner = '"' + $ffmpeg + '" -hide_banner -y -f lavfi -i testsrc=duration=2:size=1280x720:rate=30 ' +
-         '-c:v h264_nvenc "' + $output + '" > "' + $logFile + '" 2>&1 & ' +
-         'echo %ERRORLEVEL% > "' + $exitFile + '"'
+$wrapper = Join-Path $ProbeDir 'probe.cmd'
+
+# The encode and the exit code go in a .cmd file, one command per line. On a
+# single `cmd /c "ffmpeg ... & echo %ERRORLEVEL%"` line, cmd expands %ERRORLEVEL%
+# when it reads the line, before ffmpeg runs, so exit.txt never held ffmpeg's
+# code. A .cmd file is read line by line, so the echo sees the real exit code.
+$probeLines = @(
+    '@echo off',
+    ('"' + $ffmpeg + '" -hide_banner -y -f lavfi -i testsrc=duration=2:size=1280x720:rate=30 ' +
+     '-c:v h264_nvenc "' + $output + '" > "' + $logFile + '" 2>&1'),
+    ('> "' + $exitFile + '" echo %ERRORLEVEL%')
+)
+Set-Content -Path $wrapper -Value $probeLines -Encoding Ascii
 
 if (Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue) {
     Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false
 }
 
-$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c ' + $inner)
+$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument ('/c "' + $wrapper + '"')
 $principal = New-ScheduledTaskPrincipal -UserId $ServiceAccount -LogonType ServiceAccount -RunLevel Highest
 Register-ScheduledTask -TaskName $TaskName -Action $action -Principal $principal | Out-Null
 Start-ScheduledTask -TaskName $TaskName
