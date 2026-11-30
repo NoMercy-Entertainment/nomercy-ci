@@ -132,7 +132,11 @@ test_lxc() {
 
     log "[${name}] Copying install script..."
     # shellcheck disable=SC2086
-    scp $SSH_OPTS "$install_script" "${SSH_USER}@${ip}:/tmp/install_nomercy.sh"
+    if ! scp $SSH_OPTS "$install_script" "${SSH_USER}@${ip}:/tmp/install_nomercy.sh"; then
+        fail "[${name}] Could not copy the install script"
+        record_result "$name" "FAIL"
+        return
+    fi
 
     log "[${name}] Running install..."
     # shellcheck disable=SC2086
@@ -199,14 +203,22 @@ test_windows() {
 
     # Create CI directory on Windows
     # shellcheck disable=SC2086
-    ssh $SSH_OPTS "${SSH_USER}@${ip}" \
-        'powershell -Command "New-Item -ItemType Directory -Force -Path C:\ci | Out-Null"'
+    if ! ssh $SSH_OPTS "${SSH_USER}@${ip}" \
+        'powershell -Command "New-Item -ItemType Directory -Force -Path C:\ci | Out-Null"'; then
+        fail "[${win_ver}] Could not create C:\\ci"
+        record_result "$win_ver" "FAIL"
+        return
+    fi
 
     # Copy PowerShell install script to VM
     log "[${win_ver}] Copying install script..."
     # shellcheck disable=SC2086
-    scp $SSH_OPTS "${CI_ROOT}/platforms/install_windows.ps1" \
-        "${SSH_USER}@${ip}:C:/ci/install_windows.ps1"
+    if ! scp $SSH_OPTS "${CI_ROOT}/platforms/install_windows.ps1" \
+        "${SSH_USER}@${ip}:C:/ci/install_windows.ps1"; then
+        fail "[${win_ver}] Could not copy the install script"
+        record_result "$win_ver" "FAIL"
+        return
+    fi
 
     # Run install script
     log "[${win_ver}] Running install..."
@@ -291,6 +303,15 @@ while IFS=: read -r name status; do
         OVERALL_PASS=0
     fi
 done < "${RESULTS_FILE}"
+
+# A job that died before record_result leaves no line at all. Count every
+# platform of the matrix, so a missing result fails the run.
+for name in "${!LXC_TEMPLATES[@]}" "${!WIN_TEMPLATES[@]}"; do
+    if ! grep -q "^${name}:" "${RESULTS_FILE}"; then
+        log " $(printf '%-15s' "$name")| NO RESULT  <--"
+        OVERALL_PASS=0
+    fi
+done
 
 log "=========================================="
 log " Artifacts: ${RUN_DIR}"
