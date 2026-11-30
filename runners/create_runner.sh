@@ -59,12 +59,14 @@ get_reg_token() {
 
 create_runner() {
     local os=$1
-    local index=$2
     local template=${RUNNER_TEMPLATES[$os]}
     local vmid
     vmid=$(get_free_id "$RUNNER_ID_MIN" "$RUNNER_ID_MAX")
 
-    local name="runner-${os}-${index}"
+    # The VMID makes the name unique. A per-run counter gave a second run the
+    # same names, and registering a taken name took the runner away from the
+    # VM that already had it, while that VM kept running.
+    local name="runner-${os}-${vmid}"
     local cores mem labels
 
     case "$os" in
@@ -158,8 +160,7 @@ cd /opt/actions-runner
     --token "${reg_token}" \\
     --name "${name}" \\
     --labels "${labels}" \\
-    --runnergroup "${RUNNER_GROUP}" \\
-    --replace
+    --runnergroup "${RUNNER_GROUP}"
 
 sudo ./svc.sh install ${SSH_USER}
 sudo ./svc.sh start
@@ -175,8 +176,8 @@ RUNNER_EOF
                     --token '${reg_token}' \`
                     --name '${name}' \`
                     --labels '${labels}' \`
-                    --runnergroup '${RUNNER_GROUP}' \`
-                    --replace
+                    --runnergroup '${RUNNER_GROUP}'
+                if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
                 .\\svc.cmd install
                 .\\svc.cmd start
                 Write-Host 'Runner ${name} registered and started.'
@@ -199,12 +200,12 @@ log "=========================================="
 if [[ "$OS_TYPE" == "all" ]]; then
     for os in linux macos windows; do
         for ((i=1; i<=COUNT; i++)); do
-            create_runner "$os" "$i"
+            create_runner "$os"
         done
     done
 else
     for ((i=1; i<=COUNT; i++)); do
-        create_runner "$OS_TYPE" "$i"
+        create_runner "$OS_TYPE"
     done
 fi
 
