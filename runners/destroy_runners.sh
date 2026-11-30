@@ -24,15 +24,19 @@ FILTER="${1:-all}"
 # Deregister runners from GitHub
 ########################################
 
+# deregister_github_runners <name_prefix> [exact]
+# With "exact", only the runner whose name equals <name_prefix> is removed.
 deregister_github_runners() {
     local name_filter="${1:-runner-}"
+    local mode="${2:-prefix}"
 
     log "Fetching registered runners from GitHub..."
     local runners
     runners=$(curl -sS \
         -H "Authorization: Bearer ${RUNNER_GH_TOKEN}" \
         "https://api.github.com/orgs/${RUNNER_ORG}/actions/runners?per_page=100" \
-        | jq -r ".runners[] | select(.name | startswith(\"${name_filter}\")) | \"\(.id) \(.name) \(.status)\"")
+        | jq -r --arg f "$name_filter" --arg mode "$mode" \
+            '.runners[] | select(if $mode == "exact" then .name == $f else (.name | startswith($f)) end) | "\(.id) \(.name) \(.status)"')
 
     if [[ -z "$runners" ]]; then
         log "No matching runners found in GitHub."
@@ -86,10 +90,24 @@ destroy_runner_resources() {
 
 case "$FILTER" in
     --vm)
+        # Linux runners are LXCs and macOS/Windows runners are VMs, in the same
+        # ID range: find out which one the ID is, and fail when it is neither.
         vmid="${2:?Usage: $0 --vm <VMID>}"
-        log "Destroying single VM ${vmid}..."
-        qm stop "$vmid" --timeout 15 2>/dev/null || true
-        qm destroy "$vmid" --purge 1 2>/dev/null || true
+        if pct config "$vmid" >/dev/null 2>&1; then
+            name=$(pct config "$vmid" | awk '/^hostname:/{print $2}')
+            [[ -z "$name" ]] || deregister_github_runners "$name" exact
+            log "Destroying LXC ${vmid} (${name})..."
+            pct stop "$vmid" --timeout 10 2>/dev/null || true
+            pct destroy "$vmid" --purge
+        elif qm config "$vmid" >/dev/null 2>&1; then
+            name=$(qm config "$vmid" | awk '/^name:/{print $2}')
+            [[ -z "$name" ]] || deregister_github_runners "$name" exact
+            log "Destroying VM ${vmid} (${name})..."
+            qm stop "$vmid" --timeout 15 2>/dev/null || true
+            qm destroy "$vmid" --purge 1
+        else
+            die "No LXC or VM with ID ${vmid}"
+        fi
         ;;
     linux|macos|windows)
         deregister_github_runners "runner-${FILTER}-"
