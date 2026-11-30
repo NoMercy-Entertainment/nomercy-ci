@@ -6,10 +6,13 @@ source "${_VM_DIR}/../config.sh"
 source "${_VM_DIR}/util.sh"
 
 # vm_check_template <vmid>
+# Returns 1 instead of exiting, so that run_matrix.sh records the platform as
+# failed and still reaches its summary when one template is missing.
 vm_check_template() {
     local template=$1
     if ! qm config "$template" >/dev/null 2>&1; then
-        die "VM template ${template} does not exist. Run setup/setup_windows_template.sh first."
+        fail "VM template ${template} does not exist. Run setup/setup_windows_template.sh first."
+        return 1
     fi
 }
 
@@ -21,7 +24,7 @@ vm_clone() {
     local vmid=$2
     local name=$3
 
-    vm_check_template "$template"
+    vm_check_template "$template" || return 1
     log "Cloning VM template ${template} → ${vmid} (${name})"
     qm clone "$template" "$vmid" --name "$name" --full 1 || return 1
     qm set "$vmid" --cores "$WIN_CORES" --memory "$WIN_MEM"
