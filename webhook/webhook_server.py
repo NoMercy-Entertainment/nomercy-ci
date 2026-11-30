@@ -3,7 +3,7 @@
 NoMercy CI — GitHub Webhook Receiver
 Listens for GitHub "release published" events and triggers run_matrix.sh.
 
-Configuration via environment variables (see webhook_server.env):
+Configuration via environment variables (see webhook_server.env.example):
   GITHUB_SECRET   Required. Webhook secret set in GitHub → Settings → Webhooks.
   WEBHOOK_PORT    Optional. Port to listen on (default: 9000).
   CI_ROOT         Optional. Path to CI scripts (default: /opt/nomercy-ci).
