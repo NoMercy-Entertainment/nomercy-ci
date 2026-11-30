@@ -111,7 +111,7 @@ rsync -a --delete \
     --exclude=/webhook/webhook_server.env \
     "${SCRIPT_DIR}/" "${CI_ROOT}/"
 if [[ ! -f "${CI_ROOT}/webhook/webhook_server.env" ]]; then
-    install -m 600 "${SCRIPT_DIR}/webhook/webhook_server.env" "${CI_ROOT}/webhook/webhook_server.env"
+    install -m 600 "${SCRIPT_DIR}/webhook/webhook_server.env.example" "${CI_ROOT}/webhook/webhook_server.env"
 fi
 find "${CI_ROOT}" -name "*.sh" -exec chmod +x {} \;
 find "${CI_ROOT}/platforms" -name "*.sh" -exec chmod +x {} \;
@@ -165,7 +165,8 @@ log "Installing nomercy-ci.service..."
 cp "${CI_ROOT}/webhook/nomercy-ci.service" /etc/systemd/system/nomercy-ci.service
 
 ENV_FILE="${CI_ROOT}/webhook/webhook_server.env"
-if grep -q "CHANGE_ME" "$ENV_FILE"; then
+# Enable the service only once a real secret is set: not empty, not CHANGE_ME.
+if ! grep -qE '^GITHUB_SECRET=.+' "$ENV_FILE" || grep -q "CHANGE_ME" "$ENV_FILE"; then
     log ""
     log "WARNING: Edit ${ENV_FILE} and set GITHUB_SECRET before enabling the webhook service."
     log "Then run:"
