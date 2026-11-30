@@ -23,6 +23,19 @@ run_deploy() { SCRIPT_DIR="$W/src" CI_ROOT="$W/host" bash -c "set -Eeuo pipefail
 run_deploy
 [[ -f "$W/host/webhook/webhook_server.env" ]] && ok "first install creates webhook_server.env" \
     || bad "first install leaves no webhook_server.env"
+grep -qx 'GITHUB_SECRET=CHANGE_ME' "$W/host/webhook/webhook_server.env" 2>/dev/null \
+    && ok "first install gets the placeholder, not a secret" \
+    || bad "first install's webhook env holds something other than the placeholder"
+
+# The secret lives on the host only: the repository must never carry it again.
+if git -C "$REPO" rev-parse --git-dir >/dev/null 2>&1; then
+    git -C "$REPO" ls-files --error-unmatch webhook/webhook_server.env >/dev/null 2>&1 \
+        && bad "webhook/webhook_server.env is tracked by git" \
+        || ok "webhook/webhook_server.env is not tracked"
+    git -C "$REPO" check-ignore -q webhook/webhook_server.env \
+        && ok "webhook/webhook_server.env is ignored" \
+        || bad "webhook/webhook_server.env is not ignored"
+fi
 
 # The host now has its own secrets.
 echo "RUNNER_GH_TOKEN=host-token" > "$W/host/.env"

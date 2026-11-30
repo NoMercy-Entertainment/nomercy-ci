@@ -1,2 +1,4 @@
 .env
 .ssh/
+# The webhook secret lives on the host only (see webhook_server.env.example).
+webhook/webhook_server.env

@@ -200,7 +200,7 @@ Linux targets run in parallel. Windows runs sequentially.
 │
 └── webhook/
     ├── webhook_server.py
-    ├── webhook_server.env
+    ├── webhook_server.env.example   (copied to the host; the real file is not in git)
     └── nomercy-ci.service
 ```
 
