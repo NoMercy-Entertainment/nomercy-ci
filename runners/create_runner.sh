@@ -118,7 +118,8 @@ create_runner() {
         fi
 
         log "[${name}] Cloning VM template ${template} → VMID ${vmid}"
-        qm clone "$template" "$vmid" --name "$name"
+        # Full clone: LVM has no linked clones for VMs with an EFI disk.
+        qm clone "$template" "$vmid" --name "$name" --full
         qm set "$vmid" --cores "$cores" --memory "$mem"
         qm start "$vmid"
 
