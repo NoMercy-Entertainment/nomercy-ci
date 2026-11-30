@@ -204,9 +204,10 @@ spawn_runner() {
 
     # Register as ephemeral runner (--ephemeral = exits after one job)
     log "[${name}] Registering as ephemeral runner..."
+    local registered=0
     if [[ "$OS_TYPE" == "linux" || "$OS_TYPE" == "macos" ]]; then
         # shellcheck disable=SC2086
-        ssh $SSH_OPTS "${SSH_USER}@${ip}" bash -s <<RUNNER_EOF
+        ssh $SSH_OPTS "${SSH_USER}@${ip}" bash -s <<RUNNER_EOF && registered=1
 set -e
 cd /opt/actions-runner
 ./config.sh --unattended \\
@@ -230,7 +231,16 @@ RUNNER_EOF
                 --runnergroup '${RUNNER_GROUP}' \`
                 --ephemeral \`
                 --replace
-        "
+            if (\$LASTEXITCODE -ne 0) { exit \$LASTEXITCODE }
+        " && registered=1
+    fi
+
+    # A runner that did not register exits at once, which would otherwise look
+    # like a finished job and be respawned without any backoff.
+    if (( registered == 0 )); then
+        log "[${name}] Registration failed — destroying"
+        destroy_resource "$ctid"
+        return 1
     fi
 
     # Start the runner and wait for it to finish (it exits after one job)
@@ -278,6 +288,47 @@ trap cleanup EXIT INT TERM
 
 # Track slot availability per OS-slot key
 declare -A SLOT_PIDS
+
+# A slot whose spawn fails (revoked token, no network, broken template) waits
+# before the next try: POOL_BACKOFF_BASE seconds, doubling per failure in a
+# row, capped at POOL_BACKOFF_MAX. It never stops for good: under systemd's
+# Restart=always an exit would only reset the count, and once the cause is
+# fixed the slot recovers on its next try. From POOL_FAILURE_ALERT failures
+# in a row every failure is logged as an ERROR.
+POOL_BACKOFF_BASE="${POOL_BACKOFF_BASE:-30}"
+POOL_BACKOFF_MAX="${POOL_BACKOFF_MAX:-1800}"
+POOL_FAILURE_ALERT="${POOL_FAILURE_ALERT:-5}"
+declare -A SLOT_FAILS
+declare -A SLOT_NEXT
+
+# record_slot_exit <key> <pid>: reap a finished spawn and set its next start time.
+record_slot_exit() {
+    local key=$1 pid=$2 status=0
+    wait "$pid" 2>/dev/null || status=$?
+
+    if (( status == 0 )); then
+        SLOT_FAILS[$key]=0
+        SLOT_NEXT[$key]=0
+        return
+    fi
+
+    local fails=$(( ${SLOT_FAILS[$key]:-0} + 1 ))
+    local delay=$POOL_BACKOFF_BASE
+    local i
+    for ((i=1; i<fails && delay<POOL_BACKOFF_MAX; i++)); do
+        delay=$(( delay * 2 ))
+    done
+    (( delay > POOL_BACKOFF_MAX )) && delay=$POOL_BACKOFF_MAX
+
+    SLOT_FAILS[$key]=$fails
+    SLOT_NEXT[$key]=$(( $(date +%s) + delay ))
+
+    if (( fails >= POOL_FAILURE_ALERT )); then
+        log "[${key}] ERROR: spawn failed ${fails} times in a row (exit ${status}); next try in ${delay}s"
+    else
+        log "[${key}] Spawn failed (exit ${status}, ${fails} in a row); next try in ${delay}s"
+    fi
+}
 
 # Build the list of (os, slot) pairs to manage
 declare -a POOL_ENTRIES=()
@@ -341,7 +392,13 @@ while true; do
         key="${os}-${slot}"
         pid=${SLOT_PIDS[$key]:-}
 
-        if [[ -z "$pid" ]] || ! kill -0 "$pid" 2>/dev/null; then
+        if [[ -n "$pid" ]] && ! kill -0 "$pid" 2>/dev/null; then
+            record_slot_exit "$key" "$pid"
+            SLOT_PIDS[$key]=""
+            pid=""
+        fi
+
+        if [[ -z "$pid" ]] && (( $(date +%s) >= ${SLOT_NEXT[$key]:-0} )); then
             # Set OS_TYPE for spawn_runner
             OS_TYPE="$os"
             get_runner_config
