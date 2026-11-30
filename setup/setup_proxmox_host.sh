@@ -101,7 +101,18 @@ apt-get install -y --no-install-recommends \
 
 log "Deploying CI scripts to ${CI_ROOT}..."
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-rsync -a --delete "${SCRIPT_DIR}/" "${CI_ROOT}/"
+# Some files exist only on the host: .env (runner token), .ssh/ (the CI key the
+# templates trust) and the webhook env with its secret. They are not in git, so
+# --delete would remove them on every re-run. Excluded paths are never deleted
+# or overwritten; the webhook env is copied only when the host has none yet.
+rsync -a --delete \
+    --exclude=/.env \
+    --exclude=/.ssh/ \
+    --exclude=/webhook/webhook_server.env \
+    "${SCRIPT_DIR}/" "${CI_ROOT}/"
+if [[ ! -f "${CI_ROOT}/webhook/webhook_server.env" ]]; then
+    install -m 600 "${SCRIPT_DIR}/webhook/webhook_server.env" "${CI_ROOT}/webhook/webhook_server.env"
+fi
 find "${CI_ROOT}" -name "*.sh" -exec chmod +x {} \;
 find "${CI_ROOT}/platforms" -name "*.sh" -exec chmod +x {} \;
 
