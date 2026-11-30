@@ -38,9 +38,13 @@ apt-get install -y --no-install-recommends \
     net-tools dnsutils iproute2 \
     sqlite3 postgresql-client mysql-client \
     ninja-build ant ruby-full \
-    apache2 nginx && \
-    systemctl disable --now apache2 || true && \
-    systemctl disable --now nginx || true
+    apache2 nginx
+
+# The template ships the web servers for jobs to start, not running at boot.
+# Kept apart from the install above: chained with && and || true, a failed
+# apt-get install was swallowed and the build went on without its base tools.
+systemctl disable --now apache2 || true
+systemctl disable --now nginx || true
 
 locale-gen en_US.UTF-8
 
