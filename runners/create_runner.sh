@@ -66,7 +66,9 @@ create_runner() {
     # The VMID makes the name unique. A per-run counter gave a second run the
     # same names, and registering a taken name took the runner away from the
     # VM that already had it, while that VM kept running.
-    local name="runner-${os}-${vmid}"
+    # The prefix is the pool's, so destroy_runners.sh finds both kinds. The
+    # pool numbers its runners by slot, so a VMID cannot reuse a pool name.
+    local name="${RUNNER_NAME_PREFIX}-${os}-${vmid}"
     local cores mem labels
 
     case "$os" in
