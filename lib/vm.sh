@@ -14,6 +14,8 @@ vm_check_template() {
 }
 
 # vm_clone <template_vmid> <new_vmid> <name>
+# Callers test it with `if !`, which turns off set -e inside, so a failed clone
+# must return by itself (see lxc_clone).
 vm_clone() {
     local template=$1
     local vmid=$2
@@ -21,7 +23,7 @@ vm_clone() {
 
     vm_check_template "$template"
     log "Cloning VM template ${template} → ${vmid} (${name})"
-    qm clone "$template" "$vmid" --name "$name" --full 1
+    qm clone "$template" "$vmid" --name "$name" --full 1 || return 1
     qm set "$vmid" --cores "$WIN_CORES" --memory "$WIN_MEM"
     qm start "$vmid"
     log "VM ${vmid} started"

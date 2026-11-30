@@ -88,11 +88,13 @@ trap cleanup EXIT
 # Linux LXC test function
 ########################################
 
+# test_lxc <distro> <ctid>
+# The CTID is handed out by the caller: the jobs run in parallel, and each one
+# asking get_free_id itself would get the same ID before any clone exists.
 test_lxc() {
     local name=$1
+    local ctid=$2
     local template=${LXC_TEMPLATES[$name]}
-    local ctid
-    ctid=$(get_free_id "$LXC_ID_MIN" "$LXC_ID_MAX")
 
     log "[${name}] Starting LXC test (CTID ${ctid})"
 
@@ -130,7 +132,11 @@ test_lxc() {
 
     log "[${name}] Copying install script..."
     # shellcheck disable=SC2086
-    scp $SSH_OPTS "$install_script" "${SSH_USER}@${ip}:/tmp/install_nomercy.sh"
+    if ! scp $SSH_OPTS "$install_script" "${SSH_USER}@${ip}:/tmp/install_nomercy.sh"; then
+        fail "[${name}] Could not copy the install script"
+        record_result "$name" "FAIL"
+        return
+    fi
 
     log "[${name}] Running install..."
     # shellcheck disable=SC2086
@@ -197,14 +203,22 @@ test_windows() {
 
     # Create CI directory on Windows
     # shellcheck disable=SC2086
-    ssh $SSH_OPTS "${SSH_USER}@${ip}" \
-        'powershell -Command "New-Item -ItemType Directory -Force -Path C:\ci | Out-Null"'
+    if ! ssh $SSH_OPTS "${SSH_USER}@${ip}" \
+        'powershell -Command "New-Item -ItemType Directory -Force -Path C:\ci | Out-Null"'; then
+        fail "[${win_ver}] Could not create C:\\ci"
+        record_result "$win_ver" "FAIL"
+        return
+    fi
 
     # Copy PowerShell install script to VM
     log "[${win_ver}] Copying install script..."
     # shellcheck disable=SC2086
-    scp $SSH_OPTS "${CI_ROOT}/platforms/install_windows.ps1" \
-        "${SSH_USER}@${ip}:C:/ci/install_windows.ps1"
+    if ! scp $SSH_OPTS "${CI_ROOT}/platforms/install_windows.ps1" \
+        "${SSH_USER}@${ip}:C:/ci/install_windows.ps1"; then
+        fail "[${win_ver}] Could not copy the install script"
+        record_result "$win_ver" "FAIL"
+        return
+    fi
 
     # Run install script
     log "[${win_ver}] Running install..."
@@ -243,9 +257,17 @@ log " Artifacts: ${RUN_DIR}"
 log "=========================================="
 
 # Run all Linux LXC tests IN PARALLEL
+# Hand out one CTID per distro first, so the parallel jobs never share one.
+declare -A LXC_CTIDS=()
+declare -a TAKEN_IDS=()
+for distro in "${!LXC_TEMPLATES[@]}"; do
+    LXC_CTIDS[$distro]=$(get_free_id "$LXC_ID_MIN" "$LXC_ID_MAX" "${TAKEN_IDS[@]}")
+    TAKEN_IDS+=("${LXC_CTIDS[$distro]}")
+done
+
 declare -a LXC_PIDS=()
 for distro in "${!LXC_TEMPLATES[@]}"; do
-    test_lxc "$distro" &
+    test_lxc "$distro" "${LXC_CTIDS[$distro]}" &
     LXC_PIDS+=($!)
 done
 
@@ -281,6 +303,15 @@ while IFS=: read -r name status; do
         OVERALL_PASS=0
     fi
 done < "${RESULTS_FILE}"
+
+# A job that died before record_result leaves no line at all. Count every
+# platform of the matrix, so a missing result fails the run.
+for name in "${!LXC_TEMPLATES[@]}" "${!WIN_TEMPLATES[@]}"; do
+    if ! grep -q "^${name}:" "${RESULTS_FILE}"; then
+        log " $(printf '%-15s' "$name")| NO RESULT  <--"
+        OVERALL_PASS=0
+    fi
+done
 
 log "=========================================="
 log " Artifacts: ${RUN_DIR}"
